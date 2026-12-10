@@ -897,7 +897,7 @@ class MainCPythonBackend(MainBackend):
         if len(rep) > max_repr_length:
             rep = rep[:max_repr_length] + "…"
 
-        return ValueInfo(id(value), rep)
+        return ValueInfo(id(value), rep, type(value).__name__)
 
     def export_variables(self, variables, all_variables=False):
         result = {}
