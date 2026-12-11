@@ -18,7 +18,7 @@ from update_variants_common import get_attr_value, save_variants
 
 base_url = "https://circuitpython.org/downloads"
 
-PREV_RELEVANT_VERSION = "9.2.9"
+PREV_RELEVANT_VERSION = "10.3.2"
 RELEVANT_FAMILIES = {
     "mimxrt10xx",
     "samd21",
