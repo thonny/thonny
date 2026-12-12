@@ -1263,6 +1263,7 @@ class Workbench(tk.Tk):
         self._syntax_themes = (
             {}
         )  # type: Dict[str, Tuple[Optional[str], FlexibleSyntaxThemeSettings]] # value is (parent, settings)
+        self._looks: Dict[str, Tuple[str, str]] = {}  # value is (ui_theme, syntax_theme)
         self.set_default("view.ui_theme", self.get_default_ui_theme())
 
     def add_command(
@@ -1624,6 +1625,28 @@ class Workbench(tk.Tk):
             warn(tr("Overwriting theme '%s'") % name)
 
         self._syntax_themes[name] = (parent, settings)
+
+    def add_look(self, name: str, ui_theme: str, syntax_theme: str) -> None:
+        """Registers a named combination of a UI theme and a syntax theme.
+
+        Looks are offered as one-click choices in the theme configuration page.
+        Both themes must be registered before the look.
+        """
+        for theme_name, registered in [
+            (ui_theme, self._ui_themes),
+            (syntax_theme, self._syntax_themes),
+        ]:
+            if theme_name not in registered:
+                warn(tr("Unknown theme '%s'") % theme_name)
+
+        self._looks[name] = (ui_theme, syntax_theme)
+
+    def get_look_names(self) -> List[str]:
+        return sorted(self._looks.keys())
+
+    def get_look_themes(self, look_name: str) -> Tuple[str, str]:
+        """Returns the (ui_theme, syntax_theme) pair registered for the given look"""
+        return self._looks[look_name]
 
     def add_program_analyzer(
         self, name: str, analyzer: ProgramAnalyzer, enabled_by_default: bool = True
