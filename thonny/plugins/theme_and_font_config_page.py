@@ -27,6 +27,10 @@ class ThemeAndFontConfigurationPage(ConfigurationPage):
         self.rowconfigure(21, weight=1)
 
     def _init_themes(self):
+        self._updating_widgets = False
+        self._look_variable = create_string_var(
+            self._current_look_value(), modification_listener=self._apply_look
+        )
         self._ui_theme_variable = create_string_var(
             get_workbench().get_option("view.ui_theme"),
             modification_listener=self._update_appearance,
@@ -35,6 +39,19 @@ class ThemeAndFontConfigurationPage(ConfigurationPage):
             get_workbench().get_option("view.syntax_theme"),
             modification_listener=self._update_appearance,
         )
+
+        ttk.Label(self, text=tr("Look")).grid(
+            row=0, column=1, sticky="w", pady=(0, 10), padx=(0, 5)
+        )
+        self._look_combo = ttk.Combobox(
+            self,
+            exportselection=False,
+            textvariable=self._look_variable,
+            state="readonly",
+            height=15,
+            values=self._get_look_values(),
+        )
+        self._look_combo.grid(row=0, column=2, sticky="nwe", pady=(0, 5))
 
         ttk.Label(self, text=tr("UI theme")).grid(
             row=1, column=1, sticky="w", pady=(0, 10), padx=(0, 5)
@@ -61,6 +78,35 @@ class ThemeAndFontConfigurationPage(ConfigurationPage):
             values=get_workbench().get_syntax_theme_names(),
         )
         self._syntax_theme_combo.grid(row=2, column=2, sticky="nwe", pady=(0, 5))
+
+    def _get_look_values(self):
+        return ["Custom"] + get_workbench().get_look_names()
+
+    def _current_look_value(self):
+        current_pair = (
+            get_workbench().get_option("view.ui_theme"),
+            get_workbench().get_option("view.syntax_theme"),
+        )
+        for look_name in get_workbench().get_look_names():
+            if get_workbench().get_look_themes(look_name) == current_pair:
+                return look_name
+
+        return "Custom"
+
+    def _apply_look(self):
+        look_name = self._look_variable.get()
+        if self._updating_widgets or look_name == "Custom":
+            return
+
+        ui_theme, syntax_theme = get_workbench().get_look_themes(look_name)
+        self._updating_widgets = True
+        try:
+            self._ui_theme_variable.set(ui_theme)
+            self._syntax_theme_variable.set(syntax_theme)
+        finally:
+            self._updating_widgets = False
+
+        self._update_appearance()
 
     def _init_fonts(self):
         self._editor_family_variable = create_string_var(
@@ -195,7 +241,16 @@ class ThemeAndFontConfigurationPage(ConfigurationPage):
             get_workbench().reload_themes()
             get_workbench().update_fonts()
 
+        self._updating_widgets = True
+        try:
+            self._look_variable.set(self._current_look_value())
+        finally:
+            self._updating_widgets = False
+
     def _update_appearance(self):
+        if self._updating_widgets:
+            return
+
         get_workbench().set_option("view.ui_theme", self._ui_theme_variable.get())
         get_workbench().set_option("view.syntax_theme", self._syntax_theme_variable.get())
         get_workbench().set_option("view.editor_font_size", int(self._editor_size_variable.get()))
@@ -204,6 +259,13 @@ class ThemeAndFontConfigurationPage(ConfigurationPage):
         get_workbench().set_option("view.io_font_family", self._io_family_variable.get())
         get_workbench().reload_themes()
         get_workbench().update_fonts()
+
+        # keep the Look selector in sync with the (possibly manually tweaked) pair
+        self._updating_widgets = True
+        try:
+            self._look_variable.set(self._current_look_value())
+        finally:
+            self._updating_widgets = False
 
     def _insert_shell_text(self):
         text = self._shell_preview.text

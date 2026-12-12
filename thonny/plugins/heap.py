@@ -18,8 +18,10 @@ class HeapView(MemoryFrame):
         self.tree.column("id", width=100, anchor=tk.W, stretch=False)
         self.tree.column("value", width=150, anchor=tk.W, stretch=True)
 
-        self.tree.heading("id", text=tr("ID"), anchor=tk.W)
-        self.tree.heading("value", text=tr("Value"), anchor=tk.W)
+        self._sort_column = "id"
+        self._sort_reverse = False
+        self._data = {}
+        self._update_sort_headings()
 
         get_workbench().bind("get_heap_response", self._handle_heap_event, True)
 
@@ -41,9 +43,29 @@ class HeapView(MemoryFrame):
             padding=(3, 0),
         )
 
+    def _update_sort_headings(self):
+        for column, label in (("id", tr("ID")), ("value", tr("Value"))):
+            indicator = (
+                (" ▼" if self._sort_reverse else " ▲") if column == self._sort_column else ""
+            )
+            self.tree.heading(
+                column,
+                text=label + indicator,
+                anchor=tk.W,
+                command=lambda col=column: self._sort_by(col),
+            )
+
+    def _sort_by(self, column):
+        self._sort_reverse = not self._sort_reverse if self._sort_column == column else False
+        self._sort_column = column
+        self._update_sort_headings()
+        self._update_data(self._data)
+
     def _update_data(self, data):
+        self._data = data
         self._clear_tree()
-        for value_id in sorted(data.keys()):
+        key = (lambda value_id: data[value_id].repr) if self._sort_column == "value" else None
+        for value_id in sorted(data, key=key, reverse=self._sort_reverse):
             node_id = self.tree.insert("", "end")
             self.tree.set(node_id, "id", format_object_id(value_id))
             self.tree.set(

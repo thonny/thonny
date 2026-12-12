@@ -13,7 +13,7 @@ logger = getLogger(__name__)
 class VariablesView(VariablesFrame):
     # TODO: Indicate invalid state when program or debug command is running more than a second
     def __init__(self, master):
-        super().__init__(master)
+        super().__init__(master, show_types=True)
 
         ttk.Style().configure("Centered.TButton", justify="center")
         self.back_button = ttk.Button(

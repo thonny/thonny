@@ -36,7 +36,7 @@ IGNORED_FILES_AND_DIRS = [
     ".DS_Store",
 ]
 
-ValueInfo = namedtuple("ValueInfo", ["id", "repr"])
+ValueInfo = namedtuple("ValueInfo", ["id", "repr", "type_str"], defaults=[None])
 FrameInfo = namedtuple(
     "FrameInfo",
     [

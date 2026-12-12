@@ -283,14 +283,15 @@ class MicroPythonBackend(MainBackend, ABC):
     def _cmd_get_globals(self, cmd):
         if cmd.module_name == "__main__":
             globs = self._evaluate(
-                "{name : (__minny_helper.repr(value), __minny_helper.builtins.id(value)) for (name, value) in __minny_helper.builtins.globals().items() if not name.startswith('__')}"
+                "{name : (__minny_helper.repr(value), __minny_helper.builtins.id(value), __minny_helper.builtins.type(value).__name__) for (name, value) in __minny_helper.builtins.globals().items() if not name.startswith('__')}"
             )
         else:
             globs = self._evaluate(dedent("""
                 import %s as __mod_for_globs
                 __minny_helper.print_mgmt_value(
                     {name : (__minny_helper.repr(__minny_helper.builtins.getattr(__mod_for_globs, name)), 
-                             __minny_helper.builtins.id(__minny_helper.builtins.getattr(__mod_for_globs, name)))
+                             __minny_helper.builtins.id(__minny_helper.builtins.getattr(__mod_for_globs, name)),
+                             __minny_helper.builtins.type(__minny_helper.builtins.getattr(__mod_for_globs, name)).__name__)
                         in __minny_helper.builtins.dir(__mod_for_globs) 
                         if not name.startswith('__')}
                 )
@@ -299,7 +300,7 @@ class MicroPythonBackend(MainBackend, ABC):
 
         value_infos = {}
         for name, pair in globs.items():
-            value_infos[name] = ValueInfo(pair[1], pair[0])
+            value_infos[name] = ValueInfo(pair[1], pair[0], pair[2])
 
         logger.debug("Returning %d globals", len(value_infos))
         return {"module_name": cmd.module_name, "globals": value_infos}

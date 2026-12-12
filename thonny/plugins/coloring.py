@@ -99,10 +99,13 @@ class SyntaxColorer:
             "definition",
             "function_call",
             "method_call",
+            "fstring_brace",
             "class_definition",
             "function_definition",
         }
         self.multiline_tags = {"string3", "open_string3"}
+        if "fstring_brace" not in self.text.tag_names():
+            self.text.tag_configure("fstring_brace", foreground=self.text.cget("foreground"))
         self._raise_tags()
 
     def _raise_tags(self):
@@ -113,6 +116,7 @@ class SyntaxColorer:
         self.text.tag_raise("unclosed_expression")
         self.text.tag_raise("open_string3")
         self.text.tag_raise("open_string")
+        self.text.tag_raise("fstring_brace")
         self.text.tag_raise("sel")
         self.text.tag_raise("builtin", "function_call")
         self.text.tag_raise("class_definition", "definition")
@@ -248,6 +252,72 @@ class SyntaxColorer:
         self._multiline_dirty = False
         self._raise_tags()
 
+    def _update_interpolated_strings(self, start, end):
+        from thonny.fstring_highlighting import find_interpolated_strings
+
+        chars = self.text.get(start, end)
+        strings = find_interpolated_strings(chars) if self._use_coloring else []
+        old_ranges = self.text.tag_ranges("interpolated_region")
+        regions = [(begin, finish) for begin, finish, _ in strings]
+        for left, right in zip(old_ranges[::2], old_ranges[1::2]):
+            if self.text.compare(right, "<=", start) or self.text.compare(left, ">=", end):
+                continue
+            if self.text.compare(left, "<", start):
+                left = start
+            if self.text.compare(right, ">", end):
+                right = end
+            begin = self.text.count(start, left, "chars")
+            finish = self.text.count(start, right, "chars")
+            regions.append((begin[0] if begin else 0, finish[0] if finish else 0))
+        self.text.tag_remove("interpolated_region", start, end)
+
+        # Recolor complete affected lines, including the old range when an edit
+        # removes or shortens an interpolated string. Tags track edits in Tk.
+        lines = []
+        for begin, finish in regions:
+            line_start = chars.rfind("\n", 0, begin) + 1
+            line_end = chars.find("\n", finish)
+            lines.append((line_start, len(chars) if line_end < 0 else line_end + 1))
+        merged = []
+        for left, right in sorted(lines):
+            if merged and left <= merged[-1][1]:
+                merged[-1] = (merged[-1][0], max(right, merged[-1][1]))
+            else:
+                merged.append((left, right))
+        for left, right in merged:
+            a, b = start + "+%dc" % left, start + "+%dc" % right
+            self._update_uniline_tokens(a, b)
+            self._update_multiline_tokens(a, b)
+
+        string_tags = {"string", "open_string", "string3", "open_string3"}
+        for begin, finish, spans in strings:
+            a, b = start + "+%dc" % begin, start + "+%dc" % finish
+            for tag in self.uniline_tags | self.multiline_tags:
+                self.text.tag_remove(tag, a, b)
+            self.text.tag_add("string", a, b)
+            self.text.tag_add("interpolated_region", a, b)
+            for tag, span_start, span_end in spans:
+                a, b = start + "+%dc" % span_start, start + "+%dc" % span_end
+                if tag == "fstring_expression":
+                    for string_tag in string_tags:
+                        self.text.tag_remove(string_tag, a, b)
+                    expression = chars[span_start:span_end]
+                    for match in self.uniline_regex.finditer(expression):
+                        for token_type, token_text in match.groupdict().items():
+                            if token_text and token_type in self.uniline_tags:
+                                left, right = match.span(token_type)
+                                self.text.tag_add(
+                                    token_type,
+                                    start + "+%dc" % (span_start + left),
+                                    start + "+%dc" % (span_start + right),
+                                )
+                elif tag == "nested_string":
+                    for old_tag in self.uniline_tags | self.multiline_tags:
+                        self.text.tag_remove(old_tag, a, b)
+                    self.text.tag_add("string", a, b)
+                else:
+                    self.text.tag_add(tag, a, b)
+
     def _update_tabs(self, start, end):
         while True:
             pos = self.text.search("\t", start, end)
@@ -308,6 +378,8 @@ class CodeViewSyntaxColorer(SyntaxColorer):
 
             search_start = tag_range[1]
 
+        self._update_interpolated_strings("1.0", "end")
+
 
 class ShellSyntaxColorer(SyntaxColorer):
     def _update_coloring(self):
@@ -325,6 +397,7 @@ class ShellSyntaxColorer(SyntaxColorer):
 
             self._update_uniline_tokens(start_index, end_index)
             self._update_multiline_tokens(start_index, end_index)
+            self._update_interpolated_strings(start_index, end_index)
 
 
 def update_coloring_on_event(event):
