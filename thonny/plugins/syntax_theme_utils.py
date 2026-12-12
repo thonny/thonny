@@ -77,6 +77,7 @@ def build_syntax_theme(palette: Dict[str, str]) -> SyntaxThemeSettings:
         "definition": {"foreground": palette["function"]},
         "class_definition": {"foreground": palette["type"]},
         "function_definition": {"foreground": palette["function"]},
+        "fstring_brace": {"foreground": palette["paren"]},
         "string": {"foreground": palette["string"]},
         "string3": {"foreground": palette["string"]},
         "open_string": {
