@@ -1687,9 +1687,9 @@ def _ends_with_incomplete_ansi_code(data):
 
     # note CSI_TERMINATOR also includes [
     params_and_terminator = data[pos + 2 :]
-    if data[1] == "[":
+    if data[pos + 1] == "[":
         return not CSI_TERMINATOR.search(params_and_terminator)
-    elif data[1] == "]":
+    elif data[pos + 1] == "]":
         return not OSC_TERMINATOR.search(params_and_terminator)
 
 
