@@ -38,6 +38,7 @@ from thonny.config import try_load_configuration
 from thonny.config_ui import ConfigurationDialog
 from thonny.custom_notebook import CustomNotebook, CustomNotebookPage
 from thonny.editors import Editor, EditorNotebook
+from thonny.font_zoom import FontZoomTracker, install_font_tracking
 from thonny.languages import tr
 from thonny.lsp_proxy import LanguageServerProxy
 from thonny.lsp_types import (
@@ -212,6 +213,13 @@ class Workbench(tk.Tk):
             self._active_ui_mode = "regular"
 
         self._init_scaling()
+
+        self.set_default("view.zoom_factor", 1.0)
+        self._ui_font_base_sizes = {}
+        self._font_zoom_factor = 1.0
+        self._font_zoom_ready = False
+        self._font_zoom_tracker = FontZoomTracker(self)
+        install_font_tracking()
 
         self._init_theming()
         self._init_window()
@@ -770,6 +778,7 @@ class Workbench(tk.Tk):
         ]
 
         self.update_fonts()
+        self._font_zoom_ready = True
 
     def _start_runner(self) -> None:
         try:
@@ -865,20 +874,32 @@ class Workbench(tk.Tk):
         self.add_command(
             "increase_font_size",
             "view",
-            tr("Increase font size"),
+            tr("Zoom in"),
             lambda: self._change_font_size(1),
             default_sequence=select_sequence("<Control-plus>", "<Command-plus>"),
-            extra_sequences=["<Control-KP_Add>"],
+            extra_sequences=[
+                "<Control-KP_Add>",
+                select_sequence("<Control-equal>", "<Command-equal>"),
+            ],
             group=60,
         )
 
         self.add_command(
             "decrease_font_size",
             "view",
-            tr("Decrease font size"),
+            tr("Zoom out"),
             lambda: self._change_font_size(-1),
             default_sequence=select_sequence("<Control-minus>", "<Command-minus>"),
             extra_sequences=["<Control-KP_Subtract>"],
+            group=60,
+        )
+
+        self.add_command(
+            "reset_zoom",
+            "view",
+            tr("Reset zoom"),
+            lambda: self._set_zoom_factor(1.0),
+            default_sequence=select_sequence("<Control-0>", "<Command-0>"),
             group=60,
         )
 
@@ -2578,10 +2599,31 @@ class Workbench(tk.Tk):
                 f.configure(size=int(orig_size * self._scaling_factor / MAC_SCALING_MODIFIER))
 
     def update_fonts(self) -> None:
-        editor_font_size = self._guard_font_size(self.get_option("view.editor_font_size"))
+        zoom_factor = self.get_option("view.zoom_factor")
+        current_names = set(tk_font.names())
+        for name in list(self._ui_font_base_sizes):
+            if name not in current_names:
+                del self._ui_font_base_sizes[name]
+                tracker = getattr(self, "_font_zoom_tracker", None)
+                if tracker is not None:
+                    tracker.origins.pop(name, None)
+        for name in current_names:
+            if name.endswith("EditorFont") or name.endswith("IOFont"):
+                continue
+            font = tk_font.nametofont(name)
+            if name not in self._ui_font_base_sizes:
+                # Fonts created after startup often copy an already zoomed font.
+                self._ui_font_base_sizes[name] = font.cget("size") / self._font_zoom_factor
+            self._apply_ui_font_zoom(font, self._ui_font_base_sizes[name], zoom_factor)
+        self._font_zoom_factor = zoom_factor
+        editor_font_size = self._guard_font_size(
+            round(self.get_option("view.editor_font_size") * zoom_factor)
+        )
         editor_font_family = self.get_option("view.editor_font_family")
 
-        io_font_size = self._guard_font_size(self.get_option("view.io_font_size"))
+        io_font_size = self._guard_font_size(
+            round(self.get_option("view.io_font_size") * zoom_factor)
+        )
         io_font_family = self.get_option("view.io_font_family")
         for io_name in [
             "IOFont",
@@ -2602,7 +2644,7 @@ class Workbench(tk.Tk):
 
         tk_font.nametofont("EditorFont").configure(family=editor_font_family, size=editor_font_size)
         tk_font.nametofont("SmallEditorFont").configure(
-            family=editor_font_family, size=editor_font_size - 2
+            family=editor_font_family, size=self._guard_font_size(editor_font_size - 2)
         )
         tk_font.nametofont("BoldEditorFont").configure(
             family=editor_font_family, size=editor_font_size
@@ -2614,26 +2656,22 @@ class Workbench(tk.Tk):
             family=editor_font_family, size=editor_font_size
         )
 
-        if self.get_ui_mode() == "simple":
-            default_size_factor = max(0.7, 1 - (editor_font_size - 10) / 25)
-            small_size_factor = max(0.6, 0.8 - (editor_font_size - 10) / 25)
-
-            tk_font.nametofont("TkDefaultFont").configure(
-                size=round(editor_font_size * default_size_factor)
-            )
-            tk_font.nametofont("TkHeadingFont").configure(
-                size=round(editor_font_size * default_size_factor)
-            )
-            tk_font.nametofont("SmallLinkFont").configure(
-                size=round(editor_font_size * small_size_factor)
-            )
-
         # Tk doesn't update Treeview row height properly, at least not in Linux Tk
         style = ttk.Style()
         style.configure("Treeview", rowheight=self._compute_treeview_rowheight())
 
         if self._editor_notebook is not None:
             self._editor_notebook.update_appearance()
+
+    def _apply_ui_font_zoom(self, font: tk_font.Font, base_size: float, factor: float) -> None:
+        if base_size:
+            size = max(1, round(abs(base_size) * factor))
+            tracker = getattr(self, "_font_zoom_tracker", None)
+            if tracker is None:
+                font.configure(size=-size if base_size < 0 else size)
+            else:
+                with tracker.suspend():
+                    font.configure(size=-size if base_size < 0 else size)
 
     def _compute_treeview_rowheight(self):
         default_font = tk_font.nametofont("TkDefaultFont")
@@ -2743,7 +2781,9 @@ class Workbench(tk.Tk):
             self._change_font_size(-1)
 
     def _toggle_font_size(self) -> None:
-        current_size = self.get_option("view.editor_font_size")
+        # Presets are relative to the simple-mode default, not a user's chosen base size.
+        base_size = 13 if running_on_mac_os() else 12
+        current_factor = self.get_option("view.zoom_factor")
 
         if self.winfo_screenwidth() < 1024:
             # assuming 32x32 icons
@@ -2762,14 +2802,17 @@ class Workbench(tk.Tk):
 
         widths = {10: 800, 12: 1050, 14: 1200, 16: 1300, 18: 1400, 20: 1650}
 
-        if current_size < small_size or current_size >= large_size:
+        small_factor = round(small_size / base_size, 1)
+        medium_factor = round(medium_size / base_size, 1)
+        large_factor = round(large_size / base_size, 1)
+        if current_factor < small_factor or current_factor >= large_factor:
             new_size = small_size
-        elif current_size < medium_size:
+        elif current_factor < medium_factor:
             new_size = medium_size
         else:
             new_size = large_size
 
-        self._change_font_size(new_size - current_size)
+        self._set_zoom_factor(round(new_size / base_size, 1))
 
         new_width = min(widths[new_size], self.winfo_screenwidth())
         geo = re.findall(r"\d+", self.wm_geometry())
@@ -2777,13 +2820,22 @@ class Workbench(tk.Tk):
 
     def _change_font_size(self, delta: int) -> None:
         if delta != 0:
-            editor_font_size = self.get_option("view.editor_font_size")
-            editor_font_size += delta
-            self.set_option("view.editor_font_size", self._guard_font_size(editor_font_size))
-            io_font_size = self.get_option("view.io_font_size")
-            io_font_size += delta
-            self.set_option("view.io_font_size", self._guard_font_size(io_font_size))
-            self.update_fonts()
+            self._set_zoom_factor(round(self.get_option("view.zoom_factor") + delta * 0.1, 1))
+
+    def _set_zoom_factor(self, factor: float) -> None:
+        factor = max(0.5, min(3.0, factor))
+        self.set_option("view.zoom_factor", factor)
+        self.update_fonts()
+        message = tr("Zoom: {percent}%").format(percent=round(factor * 100))
+        self.set_status_message(message)
+        if getattr(self, "_zoom_message_timer", None) is not None:
+            self.after_cancel(self._zoom_message_timer)
+        self._zoom_message_timer = self.after(2500, lambda: self._clear_zoom_message(message))
+
+    def _clear_zoom_message(self, message: str) -> None:
+        self._zoom_message_timer = None
+        if self._status_label.cget("text") == message:
+            self.set_status_message("")
 
     def _guard_font_size(self, size: int) -> int:
         # https://bitbucket.org/plas/thonny/issues/164/negative-font-size-crashes-thonny
