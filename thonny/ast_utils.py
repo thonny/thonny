@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 
 import ast
+import importlib.util
 from typing import Union
 
 
@@ -169,6 +170,9 @@ def mark_text_ranges(node, source: Union[str, bytes], fallback_to_one_char=False
     from asttokens.asttokens import ASTTokens
 
     try:
+        if isinstance(source, bytes):
+            # asttokens needs text (imported modules are given to the debugger as bytes)
+            source = importlib.util.decode_source(source)
         ASTTokens(source, tree=node)
     except (IndexError, ValueError):
         # asttokens can fail on some sources (eg. mismatched line offsets,
