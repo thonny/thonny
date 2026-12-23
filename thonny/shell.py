@@ -1327,7 +1327,7 @@ class BaseShellText(EnhancedTextWithLogging, SyntaxText):
                                 source = editor.get_content()
                         else:
                             source = None
-                            self._last_main_file = cmd_args[0]
+                            self._last_main_file = cmd_args[0] if cmd_args else None
                     else:
                         source = None
                         self._last_main_file = None

@@ -340,6 +340,9 @@ class MainCPythonBackend(MainBackend):
             self._ini.write(fp)
 
     def switch_env_to_script_mode(self, cmd):
+        if not cmd.args:
+            raise UserError(f"Command '{cmd.name}' takes at least one argument")
+
         if "" in sys.path:
             sys.path.remove("")  # current directory
 
