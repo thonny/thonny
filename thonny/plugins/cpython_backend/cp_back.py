@@ -799,8 +799,11 @@ class MainCPythonBackend(MainBackend):
             if tweaked_filename == STRING_PSEUDO_FILENAME:
                 source = cmd.source
             else:
-                with tokenize.open(tweaked_filename) as fp:
-                    source = fp.read()
+                try:
+                    with tokenize.open(tweaked_filename) as fp:
+                        source = fp.read()
+                except FileNotFoundError:
+                    raise UserError("No such file: " + tweaked_filename)
 
             for preproc in self._source_preprocessors:
                 source = preproc(source, cmd)
