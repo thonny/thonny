@@ -448,9 +448,8 @@ class MainCPythonBackend(MainBackend):
 
     def _cmd_Run(self, cmd):
         report_time("Before Run")
-        self.switch_env_to_script_mode(cmd)
         try:
-            return self._execute_file(cmd, SimpleRunner)
+            return self._execute_file(cmd, SimpleRunner, switch_to_script_mode=True)
         finally:
             report_time("After Run")
 
@@ -458,19 +457,17 @@ class MainCPythonBackend(MainBackend):
         return self._execute_file(cmd, SimpleRunner)
 
     def _cmd_FastDebug(self, cmd):
-        self.switch_env_to_script_mode(cmd)
         from thonny.plugins.cpython_backend.cp_tracers import FastTracer
 
-        return self._execute_file(cmd, FastTracer)
+        return self._execute_file(cmd, FastTracer, switch_to_script_mode=True)
 
     def _cmd_Debug(self, cmd):
-        self.switch_env_to_script_mode(cmd)
         report_time("Before importing NiceTracer")
         from thonny.plugins.cpython_backend.cp_tracers import NiceTracer
 
         report_time("After importing NiceTracer")
 
-        return self._execute_file(cmd, NiceTracer)
+        return self._execute_file(cmd, NiceTracer, switch_to_script_mode=True)
 
     def _cmd_debug(self, cmd):
         from thonny.plugins.cpython_backend.cp_tracers import NiceTracer
@@ -782,12 +779,10 @@ class MainCPythonBackend(MainBackend):
         if not value.is_integer():
             info["as_integer_ratio"] = value.as_integer_ratio()
 
-    def _execute_file(self, cmd, executor_class):
+    def _execute_file(self, cmd, executor_class, *, switch_to_script_mode=False):
         report_time("Starting _execute_file")
-        self._check_update_tty_mode(cmd)
 
         if len(cmd.args) >= 1:
-            sys.argv = cmd.args
             filename = cmd.args[0]
             if filename == "-c":
                 tweaked_filename = STRING_PSEUDO_FILENAME
@@ -804,7 +799,14 @@ class MainCPythonBackend(MainBackend):
                         source = fp.read()
                 except FileNotFoundError:
                     raise UserError("No such file: " + tweaked_filename)
+                except OSError as exc:
+                    raise UserError(str(exc)) from exc
 
+            # Keep the shell environment intact if the script could not be read.
+            if switch_to_script_mode:
+                self.switch_env_to_script_mode(cmd)
+            self._check_update_tty_mode(cmd)
+            sys.argv = cmd.args
             for preproc in self._source_preprocessors:
                 source = preproc(source, cmd)
             report_time("Done preprocessing")

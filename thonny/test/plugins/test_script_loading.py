@@ -7,14 +7,25 @@ from thonny.common import ToplevelCommand, UserError
 from thonny.plugins.cpython_backend.cp_back import MainCPythonBackend
 
 
-def test_run_missing_file_reports_user_error(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("command", ["Run", "run", "Debug", "FastDebug", "debug"])
+@pytest.mark.parametrize("filename", ["missing.py", "folder"])
+def test_unreadable_script_preserves_shell_environment(
+    command: str, filename: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr(sys, "argv", sys.argv[:])
-    monkeypatch.setattr(sys, "path", sys.path[:])
+    (tmp_path / "folder").mkdir()
+    original_argv = ["shell"]
+    monkeypatch.setattr(sys, "argv", original_argv)
+    original_path = ["", *sys.path]
+    monkeypatch.setattr(sys, "path", original_path[:])
     backend = object.__new__(MainCPythonBackend)
     backend._options = {}
 
-    with pytest.raises(UserError, match=r"missing\.py"):
-        backend._cmd_Run(ToplevelCommand("Run", args=["missing.py"], tty_mode=True))
+    with pytest.raises(UserError) as error:
+        getattr(backend, "_cmd_" + command)(
+            ToplevelCommand(command, args=[filename], tty_mode=True)
+        )
+
+    assert filename in str(error.value)
+    assert sys.argv is original_argv
+    assert sys.path == original_path
