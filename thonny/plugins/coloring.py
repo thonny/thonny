@@ -41,7 +41,6 @@ class SyntaxColorer:
         from thonny.token_utils import (
             BUILTIN,
             COMMENT,
-            COMMENT_WITH_Q3DELIMITER,
             FUNCTION_CALL,
             KEYWORD,
             MAGIC_COMMAND,
@@ -79,9 +78,10 @@ class SyntaxColorer:
             re.DOTALL | re.MULTILINE,
         )
 
-        # need to notice triple-quotes inside comments and magic commands
+        # Match triple quotes before ordinary strings. Skip entire comments
+        # so a quote in a comment can't start a string on this pass.
         self.multiline_regex = re.compile(
-            "(" + STRING3 + ")|" + COMMENT_WITH_Q3DELIMITER + "|" + MAGIC_COMMAND,
+            f"({STRING3})|{COMMENT}|{MAGIC_COMMAND}|{STRING_CLOSED}",
             re.S,  # @UndefinedVariable
         )
 
