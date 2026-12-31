@@ -375,6 +375,7 @@ class BaseShellText(EnhancedTextWithLogging, SyntaxText):
             []
         )  # actually not really history, because each command occurs only once
         self._command_history_current_index = None
+        self._unsubmitted_input = ""
 
         self._last_ls_cwd: str = get_workbench().get_local_cwd()
         self._last_ls_uri: Optional[lsp_types.URI] = None
@@ -1405,6 +1406,7 @@ class BaseShellText(EnhancedTextWithLogging, SyntaxText):
             return "break"
 
         if self._command_history_current_index is None:
+            self._unsubmitted_input = self.get("input_start", "end-1c")
             self._command_history_current_index = len(self._command_history) - 1
         else:
             self._command_history_current_index -= 1
@@ -1428,21 +1430,15 @@ class BaseShellText(EnhancedTextWithLogging, SyntaxText):
             # we're in the middle of a multiline command
             return None
 
-        if (
-            len(self._command_history) == 0
-            or self._command_history_current_index is None
-            or self._command_history_current_index >= len(self._command_history) - 1
-        ):
-            # can't take next command
-            self._command_history_current_index = len(self._command_history)
-            self._propose_command("")
+        if self._command_history_current_index is None:
             return "break"
 
-        if self._command_history_current_index is None:
-            self._command_history_current_index = len(self._command_history) - 1
-        else:
-            self._command_history_current_index += 1
+        if self._command_history_current_index >= len(self._command_history) - 1:
+            self._command_history_current_index = None
+            self._propose_command(self._unsubmitted_input)
+            return "break"
 
+        self._command_history_current_index += 1
         self._propose_command(
             self._command_history[self._command_history_current_index].strip("\n")
         )
