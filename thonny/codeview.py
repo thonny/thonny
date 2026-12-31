@@ -475,7 +475,10 @@ def perform_python_return(text: EnhancedText, event):
         # Strip whitespace before insert point
         # (ie. after inserting the linebreak this line doesn't have trailing whitespace)
         while text.get("insert-1c", "insert") in [" ", "\t"]:
+            edit_count = text.get_edit_count()
             text.delete("insert-1c", "insert")
+            if text.get_edit_count() == edit_count:
+                break  # the shell refuses to delete the prompt
 
         # start new line
         text.insert("insert", "\n")
