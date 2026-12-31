@@ -1092,9 +1092,11 @@ class BaseShellText(EnhancedTextWithLogging, SyntaxText):
                 if self._code_is_ready_for_submission(source + "\n", tail):
                     # No auto-indent
                     EnhancedTextWithLogging.perform_return(self, event)
-                else:
+                elif self.selection_is_writable():
                     # Allow auto-indent
                     perform_python_return(self, event)
+                else:
+                    get_workbench().bell()
 
             self._try_submit_input()
 
