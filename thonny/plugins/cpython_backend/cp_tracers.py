@@ -668,11 +668,18 @@ class NiceTracer(Tracer):
 
             # see whether current_root_expression needs to be updated
             prev_root_expression = prev_state_frame.current_root_expression
-            if event == "before_expression" and (
-                id(frame) != id(prev_state_frame.system_frame)
-                or "statement" in prev_state_frame.event
-                or prev_root_expression
-                and not range_contains_smaller_or_equal(prev_root_expression, focus)
+            root_expression = custom_frame.current_root_expression
+            if (
+                event == "before_expression"
+                and not (
+                    root_expression and range_contains_smaller_or_equal(root_expression, focus)
+                )
+                and (
+                    id(frame) != id(prev_state_frame.system_frame)
+                    or "statement" in prev_state_frame.event
+                    or prev_root_expression
+                    and not range_contains_smaller_or_equal(prev_root_expression, focus)
+                )
             ):
                 custom_frame.current_root_expression = focus
                 custom_frame.current_evaluations = []
