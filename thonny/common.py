@@ -6,6 +6,7 @@ Classes used both by front-end and back-end
 
 from __future__ import annotations
 
+import ast
 import dataclasses
 import os.path
 import site
@@ -264,16 +265,128 @@ def serialize_message(msg: Record, max_line_length=65536) -> str:
     return MESSAGE_MARKER + str(len(lines)) + " " + "\n".join(lines)
 
 
+# Only these constructors may appear in a serialized message. The other end of
+# the channel is not necessarily trusted (eg. a remote interpreter over SSH or
+# a device backend), so parse_message must never evaluate arbitrary code.
+_MESSAGE_CONSTRUCTORS = {
+    cls.__name__: cls
+    for cls in [
+        Record,
+        InputSubmission,
+        CommandToBackend,
+        ImmediateCommand,
+        EOFCommand,
+        ToplevelCommand,
+        DebuggerCommand,
+        InlineCommand,
+        MessageFromBackend,
+        ToplevelResponse,
+        DebuggerResponse,
+        BackendEvent,
+        OscEvent,
+        InlineResponse,
+        ValueInfo,
+        FrameInfo,
+        TextRange,
+        DistInfo,
+    ]
+}
+
+# DataFrames may have nan, and repr of a float can also produce inf
+_MESSAGE_NAMES = {
+    "nan": float("nan"),
+    "inf": float("inf"),
+    "Ellipsis": Ellipsis,
+}
+
+_MAX_MESSAGE_DEPTH = 200
+
+
+def _parse_message_value(node: ast.AST, depth: int = 0) -> Any:
+    if depth > _MAX_MESSAGE_DEPTH:
+        raise ValueError("Message is nested too deeply")
+
+    if isinstance(node, ast.Constant):
+        if (
+            isinstance(node.value, (str, bytes, int, float, complex, bool))
+            or node.value is None
+            or node.value is Ellipsis
+        ):
+            return node.value
+        raise ValueError(f"Unsupported constant in message: {type(node.value).__name__}")
+
+    if isinstance(node, ast.Name):
+        if node.id in _MESSAGE_NAMES:
+            return _MESSAGE_NAMES[node.id]
+        raise ValueError(f"Unsupported name in message: {node.id}")
+
+    if isinstance(node, ast.UnaryOp) and isinstance(node.op, (ast.UAdd, ast.USub)):
+        operand = _parse_message_value(node.operand, depth + 1)
+        if isinstance(operand, (int, float, complex)) and not isinstance(operand, bool):
+            return +operand if isinstance(node.op, ast.UAdd) else -operand
+        raise ValueError("Unary +/- in message is only supported for numbers")
+
+    if isinstance(node, ast.BinOp) and isinstance(node.op, (ast.Add, ast.Sub)):
+        # repr of a complex number looks like (1+2j) or (-1-2j)
+        left = _parse_message_value(node.left, depth + 1)
+        right = _parse_message_value(node.right, depth + 1)
+        if isinstance(left, (int, float, complex)) and isinstance(right, complex):
+            return left + right if isinstance(node.op, ast.Add) else left - right
+        raise ValueError("Only complex number literals may use +/- in messages")
+
+    if isinstance(node, ast.List):
+        return [_parse_message_value(elt, depth + 1) for elt in node.elts]
+
+    if isinstance(node, ast.Tuple):
+        return tuple(_parse_message_value(elt, depth + 1) for elt in node.elts)
+
+    if isinstance(node, ast.Set):
+        return {_parse_message_value(elt, depth + 1) for elt in node.elts}
+
+    if isinstance(node, ast.Dict):
+        result = {}
+        for key_node, value_node in zip(node.keys, node.values):
+            if key_node is None:
+                raise ValueError("Dict unpacking is not supported in messages")
+            key = _parse_message_value(key_node, depth + 1)
+            result[key] = _parse_message_value(value_node, depth + 1)
+        return result
+
+    if isinstance(node, ast.Call):
+        if isinstance(node.func, ast.Name) and node.func.id == "set" and not node.args:
+            # repr of an empty set is set(), there is no literal for it
+            if node.keywords:
+                raise ValueError("Unsupported call in message")
+            return set()
+        if not isinstance(node.func, ast.Name) or node.func.id not in _MESSAGE_CONSTRUCTORS:
+            raise ValueError("Unsupported call in message")
+        args = [_parse_message_value(arg, depth + 1) for arg in node.args]
+        kwargs = {}
+        for keyword in node.keywords:
+            if keyword.arg is None:
+                raise ValueError("** unpacking is not supported in messages")
+            if keyword.arg in kwargs:
+                raise ValueError(f"Duplicate keyword argument in message: {keyword.arg}")
+            kwargs[keyword.arg] = _parse_message_value(keyword.value, depth + 1)
+        return _MESSAGE_CONSTRUCTORS[node.func.id](*args, **kwargs)
+
+    raise ValueError(f"Unsupported expression in message: {type(node).__name__}")
+
+
 def parse_message(msg_string: str) -> Record:
-    # DataFrames may have nan
-    # pylint: disable=unused-variable
-    locals()["nan"] = float("nan")
     assert msg_string[0] == MESSAGE_MARKER
     assert msg_string.strip().endswith(")")
     msg_start = msg_string.index(" ")
     line_count = int(msg_string[1:msg_start])
     assert line_count == msg_string.strip().count("\n") + 1
-    return eval(msg_string[msg_start:].replace("\n", ""))
+    try:
+        tree = ast.parse(msg_string[msg_start:].replace("\n", "").strip(), mode="eval")
+        msg = _parse_message_value(tree.body)
+    except (SyntaxError, RecursionError) as e:
+        raise ValueError(f"Could not parse message: {e}") from e
+    if not isinstance(msg, Record):
+        raise ValueError(f"Message is not a Record: {type(msg).__name__}")
+    return msg
 
 
 def normpath_with_actual_case(name: str) -> str:
