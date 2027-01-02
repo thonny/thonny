@@ -745,7 +745,7 @@ class Editor(BaseEditor):
                 title=tr("Confirmation"),
                 message=tr("Python files usually have .py extension.")
                 + "\n\n"
-                + tr("Did you mean '%s'?" % (name + ".py")),
+                + tr("Did you mean '%s'?") % (name + ".py"),
                 parent=self.winfo_toplevel(),
             ):
                 return path + ".py"
@@ -1258,7 +1258,7 @@ class EditorNotebook(CustomNotebook):
             if node == "remote":
                 get_runner().send_command_and_wait(
                     InlineCommand(
-                        "delete", paths=[old_path], description=tr("Deleting" + old_path)
+                        "delete", paths=[old_path], description=tr("Deleting %s") % old_path
                     ),
                     dialog_title=tr("Deleting"),
                 )
